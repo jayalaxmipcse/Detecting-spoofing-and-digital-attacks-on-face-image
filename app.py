@@ -1,255 +1,126 @@
-from flask import Flask, render_template, request
-import tensorflow as tf
-import cv2
+from flask import Flask, request, jsonify, session
+from flask_sqlalchemy import SQLAlchemy
+from flask_cors import CORS
+from werkzeug.security import generate_password_hash, check_password_hash
 import os
-import csv
-from datetime import datetime
-from werkzeug.utils import secure_filename
-
-from face_preprocessing import preprocess_image
 
 app = Flask(__name__)
+from analyze_route import analyze_bp
+app.register_blueprint(analyze_bp, url_prefix="/api")
 
-# =====================================
-# PATH SETTINGS
-# =====================================
+app.config["SECRET_KEY"] = os.environ.get(
+    "SECRET_KEY", "development-secret-change-before-deployment"
+)
+app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///faceguard.db"
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CORS(
+    app,
+    supports_credentials=True,
+    origins=[
+        "http://127.0.0.1:5500",
+        "http://localhost:5500",
+        "http://127.0.0.1:5501",
+        "http://localhost:5501"
+    ]
+)
 
-MODEL_PATH = os.path.join(BASE_DIR, "face_spoof_model.keras")
-UPLOAD_FOLDER = os.path.join(BASE_DIR, "uploads")
-CSV_FILE = os.path.join(BASE_DIR, "detection_history.csv")
-
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-
-# =====================================
-# LOAD MODEL
-# =====================================
-
-print("Loading Face Spoof Detection Model...")
-
-model = tf.keras.models.load_model(MODEL_PATH)
-
-print("Model loaded successfully!")
-
-
-# =====================================
-# CREATE CSV FILE
-# =====================================
-
-def create_csv():
-
-    if not os.path.exists(CSV_FILE):
-
-        with open(CSV_FILE, "w", newline="", encoding="utf-8") as file:
-
-            writer = csv.writer(file)
-
-            writer.writerow([
-                "Date",
-                "Image",
-                "Result",
-                "Score"
-            ])
+db = SQLAlchemy(app)
 
 
-create_csv()
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    password = db.Column(db.String(255), nullable=False)
 
-
-# =====================================
-# SAVE PREDICTION HISTORY
-# =====================================
-
-def save_history(filename, result, score):
-
-    with open(CSV_FILE, "a", newline="", encoding="utf-8") as file:
-
-        writer = csv.writer(file)
-
-        writer.writerow([
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            filename,
-            result,
-            f"{score:.4f}"
-        ])
-
-
-# =====================================
-# HOME PAGE
-# =====================================
 
 @app.route("/")
 def home():
-
-    return render_template("index.html")
-
-
-# =====================================
-# PREDICTION
-# =====================================
-
-@app.route("/predict", methods=["POST"])
-def predict():
-
-    file = request.files.get("file")
-
-    if not file or not file.filename:
-
-        return "No image file was uploaded", 400
-
-    filename = secure_filename(file.filename)
-
-    if not filename:
-
-        return "Invalid image filename", 400
-
-    # Avoid overwriting images with the same filename
-    unique_name = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + "_" + filename
-
-    image_path = os.path.join(UPLOAD_FOLDER, unique_name)
-
-    file.save(image_path)
-
-    img = cv2.imread(image_path)
-
-    try:
-
-        model_input = preprocess_image(img)
-
-    except ValueError as exc:
-
-        return str(exc), 400
-
-    # Model prediction
-    prediction = model.predict(model_input, verbose=0)
-
-    score = float(prediction[0][0])
-
-    print("Raw Prediction Score:", score)
-
-    # Classification
-    if score >= 0.5:
-
-        result = "SPOOF"
-
-    else:
-
-        result = "REAL"
-
-    # Save prediction in CSV
-    save_history(unique_name, result, score)
-
-    # Display prediction result
-    return f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <title>Face Spoof Detection Result</title>
-        <style>
-            body {{
-                font-family: Arial;
-                text-align: center;
-                padding: 40px;
-                background: #eaf2ff;
-            }}
-
-            h1 {{
-                color: {"#ef4444" if result == "SPOOF" else "#22c55e"};
-            }}
-
-            a {{
-                display: inline-block;
-                margin: 15px;
-                padding: 12px 20px;
-                background: #2563eb;
-                color: white;
-                text-decoration: none;
-                border-radius: 7px;
-            }}
-        </style>
-    </head>
-
-    <body>
-
-        <h1>Prediction Result: {result}</h1>
-
-        <h3>Spoof Score: {score:.4f}</h3>
-
-        <br>
-
-        <a href="/">GO BACK</a>
-
-        <a href="/dashboard">OPEN DASHBOARD</a>
-
-    </body>
-    </html>
-    """
+    return jsonify({"message": "FaceGuard AI backend is running!"})
 
 
-# =====================================
-# DASHBOARD
-# =====================================
+@app.route("/api/register", methods=["POST"])
+def register():
+    data = request.get_json(silent=True) or {}
 
-@app.route("/dashboard")
-def dashboard():
+    name = data.get("name", "").strip()
+    email = data.get("email", "").strip().lower()
+    password = data.get("password", "")
 
-    records = []
+    if not name or not email or not password:
+        return jsonify({"message": "All fields are required"}), 400
 
-    real_count = 0
-    spoof_count = 0
+    if len(password) < 8:
+        return jsonify({"message": "Password must contain at least 8 characters"}), 400
 
-    # Read prediction history
-    if os.path.exists(CSV_FILE):
+    if User.query.filter_by(email=email).first():
+        return jsonify({"message": "Email already registered"}), 409
 
-        with open(CSV_FILE, "r", newline="", encoding="utf-8") as file:
-
-            reader = csv.DictReader(file)
-
-            for row in reader:
-
-                records.append(row)
-
-                if row["Result"] == "REAL":
-
-                    real_count += 1
-
-                elif row["Result"] == "SPOOF":
-
-                    spoof_count += 1
-
-    # Calculate statistics
-    total = real_count + spoof_count
-
-    if total > 0:
-
-        real_percent = (real_count / total) * 100
-
-        spoof_percent = (spoof_count / total) * 100
-
-    else:
-
-        real_percent = 0
-
-        spoof_percent = 0
-
-    # Latest records first
-    records.reverse()
-
-    return render_template(
-        "dashboard.html",
-        total=total,
-        real_count=real_count,
-        spoof_count=spoof_count,
-        real_percent=real_percent,
-        spoof_percent=spoof_percent,
-        records=records
+    user = User(
+        name=name,
+        email=email,
+        password=generate_password_hash(password)
     )
 
+    db.session.add(user)
+    db.session.commit()
 
-# =====================================
-# RUN APPLICATION
-# =====================================
+    return jsonify({"message": "Registration successful"}), 201
+
+
+@app.route("/api/login", methods=["POST"])
+def login():
+    data = request.get_json(silent=True) or {}
+
+    email = data.get("email", "").strip().lower()
+    password = data.get("password", "")
+
+    user = User.query.filter_by(email=email).first()
+
+    if not user or not check_password_hash(user.password, password):
+        return jsonify({"message": "Invalid email or password"}), 401
+
+    session.clear()
+    session["user_id"] = user.id
+
+    return jsonify({
+        "message": "Login successful",
+        "user": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email
+        }
+    })
+
+
+@app.route("/api/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return jsonify({"message": "Logged out successfully"})
+
+
+@app.route("/api/me", methods=["GET"])
+def current_user():
+    user_id = session.get("user_id")
+
+    if not user_id:
+        return jsonify({"message": "Not logged in"}), 401
+
+    user = db.session.get(User, user_id)
+
+    if not user:
+        session.clear()
+        return jsonify({"message": "User not found"}), 401
+
+    return jsonify({
+        "name": user.name,
+        "email": user.email
+    })
+
 
 if __name__ == "__main__":
+    with app.app_context():
+        db.create_all()
 
-    app.run(debug=True)
+    app.run(host="127.0.0.1", port=5000, debug=True)

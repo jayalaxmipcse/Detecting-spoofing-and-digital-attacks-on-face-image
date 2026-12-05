@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaceGuard AI | Analyze</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--cyan:#19d3ff;--soft:#6fe6ff;--muted:#b9c9e6;--ok:#7dffc4;--bad:#ff8a96;--warn:#ffd479}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Poppins,"Segoe UI",sans-serif;color:#fff;min-height:100vh;
+background:radial-gradient(circle at 10% 50%,rgba(0,150,255,.55),transparent 35%),radial-gradient(circle at 85% 15%,rgba(140,200,255,.4),transparent 40%),linear-gradient(135deg,#021a45,#05328a 55%,#0a4fc4)}
+.card{width:min(100%,640px);padding:30px;border-radius:28px;border:2px solid rgba(25,211,255,.75);background:linear-gradient(160deg,rgba(20,80,190,.3),rgba(5,40,120,.4));backdrop-filter:blur(10px);box-shadow:0 0 32px rgba(25,211,255,.3),0 24px 60px rgba(0,10,40,.5);align-self:flex-start}
+h1{font-size:1.9rem}.sub{color:var(--muted);margin:4px 0 20px}
+.drop{display:grid;place-items:center;text-align:center;min-height:220px;border:2px dashed rgba(140,190,255,.6);border-radius:20px;background:rgba(5,25,70,.5);cursor:pointer;overflow:hidden;position:relative;padding:16px}
+.drop.over{border-color:var(--cyan);background:rgba(25,211,255,.12)}
+.drop img{max-width:100%;max-height:340px;border-radius:12px;display:none}
+.drop.has img{display:block}.drop.has .hint{display:none}
+.hint small{display:block;color:var(--muted);margin-top:6px}
+input[type=file]{display:none}
+.row{display:flex;gap:12px;margin-top:16px}
+.btn{flex:1;height:52px;border:0;border-radius:999px;font:inherit;font-weight:600;font-size:1.05rem;color:#fff;cursor:pointer;background:linear-gradient(90deg,#00c3ff,#2af0ff);box-shadow:0 8px 24px rgba(0,195,255,.4)}
+.btn.ghost{background:rgba(5,25,70,.6);border:1.5px solid rgba(140,190,255,.5);box-shadow:none}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.status{margin-top:16px;min-height:24px;color:var(--soft);font-size:.95rem;text-align:center}
+.status.err{color:var(--bad)}
+.result{display:none;margin-top:18px;padding:20px;border-radius:20px;background:rgba(5,25,70,.6);border:1.5px solid rgba(140,190,255,.4)}
+.result.show{display:block}
+.label{font-size:1.8rem;font-weight:700}
+.label.real{color:var(--ok)}.label.spoof{color:var(--bad)}.label.unknown{color:var(--warn)}
+.bar{height:10px;border-radius:99px;background:rgba(255,255,255,.15);margin:12px 0 4px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--cyan);transition:width .6s}
+.conf{color:var(--muted);font-size:.95rem}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin-top:16px;font-size:.92rem}
+dt{color:var(--muted)}dd{text-align:right}
+.note{margin-top:12px;color:var(--muted);font-size:.88rem}
+a.back{color:var(--soft);font-size:.9rem;text-decoration:none;display:inline-block;margin-bottom:12px}
+button:focus-visible,.drop:focus-visible{outline:3px solid var(--cyan);outline-offset:3px}
+
+.page{padding:24px;display:flex;justify-content:center}
+.nav{position:sticky;top:0;z-index:20;background:rgba(2,26,69,.8);backdrop-filter:blur(10px);border-bottom:1px solid rgba(25,211,255,.35)}
+.nav-inner{max-width:1120px;margin:auto;height:64px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.1rem;color:#fff;text-decoration:none}
+.logo-mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#3b82f6,#2dd4a8);display:grid;place-items:center}
+.logo-mark svg{width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nav-right{display:flex;align-items:center;gap:22px;font-size:.92rem}
+.nav-right a{color:var(--muted);font-weight:500;text-decoration:none}
+.nav-right a:hover,.nav-right a.active{color:#fff}
+.nav-right a.active{border-bottom:2px solid var(--cyan);padding-bottom:2px}
+.user{color:#fff;font-weight:600}
+@media(max-width:560px){.nav-right a.hide-sm{display:none}}
+.cam-modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:999}
+.cam-modal[hidden]{display:none}
+.cam-box{background:#101a4a;padding:16px;border-radius:16px;max-width:90vw}
+.cam-box video{width:100%;max-width:480px;border-radius:12px}
+.cam-actions{display:flex;gap:10px;margin-top:12px;justify-content:center}
+#cameraBtn{font-size:22px;padding:8px 14px;border-radius:50%;cursor:pointer}
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="nav-inner">
+    <a href="home.html" class="logo" aria-label="FaceGuard AI home">
+      <span class="logo-mark"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.3 7.5 9.5 4.4-1.2 7.5-4.9 7.5-9.5V6L12 3Z"/><circle cx="12" cy="10.5" r="2.4"/><path d="M7.8 16.5c.9-2 2.4-3 4.2-3s3.3 1 4.2 3"/></svg></span>
+      FaceGuard AI
+    </a>
+    <div class="nav-right">
+      <span class="user" id="userName"></span>
+      <a href="home.html" class="hide-sm">Home</a>
+      <a href="about.html" class="hide-sm">About</a>
+      <a href="analyze.html" class="active">Detection</a>
+      <a href="#" id="logoutLink">Logout</a>
+    </div>
+  </div>
+</header>
+<div class="page">
+<main class="card">
+  <a class="back" href="about.html">&larr; Back</a>
+  <h1>Face Image Analysis</h1>
+  <p class="sub">Upload a face photo to check if it is real or spoofed.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <div class="hint">Click to choose an image or drop it here<small>JPG or PNG, up to 5 MB</small></div>
+    <img id="preview" alt="Selected image preview">
+    <input type="file" id="file" accept="image/jpeg,image/png">
+  </label>
+
+  <div class="row">
+    <button class="btn" id="analyzeBtn" disabled>Analyze image</button>
+    <button class="btn ghost" id="resetBtn" type="button">Upload another</button>
+  </div>
+  <button type="button" id="cameraBtn" title="Use camera">📷</button>
+
+<div id="cameraModal" class="cam-modal" hidden>
+  <div class="cam-box">
+    <video id="camVideo" autoplay playsinline></video>
+    <canvas id="camCanvas" hidden></canvas>
+    <div class="cam-actions">
+      <button type="button" id="camCapture">Capture</button>
+      <button type="button" id="camClose">Cancel</button>
+    </div>
+  </div>
+</div>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+
+  <section class="result" id="result" aria-live="polite">
+    <div class="label" id="label"></div>
+    <div class="bar"><i id="barFill"></i></div>
+    <div class="conf" id="conf"></div>
+    <dl id="details"></dl>
+    <p class="note" id="note"></p>
+  </section>
+</main>
+</div>
+
+<script>
+const REQUIRE_LOGIN = true;
+let user = null;
+try { user = localStorage.getItem("faceguardUser"); } catch (e) {}
+if (REQUIRE_LOGIN && !user) window.location.replace("login.html");
+if (user) document.getElementById("userName").textContent = "Hi, " + user;
+document.getElementById("logoutLink").addEventListener("click", e => {
+  e.preventDefault();
+  try { localStorage.removeItem("faceguardUser"); } catch (err) {}
+  window.location.href = "login.html";
+});
+const API = "http://127.0.0.1:5000/api/analyze";
+const MAX_MB = 5;
+const $ = id => document.getElementById(id);
+let selected = null;
+
+function setStatus(t, err){ $("status").textContent = t; $("status").classList.toggle("err", !!err); }
+function clearResult(){ $("result").classList.remove("show"); }
+
+function pick(file){
+  clearResult();
+  if (!file) return;
+  if (!/^image\/(jpeg|png)$/.test(file.type)) return setStatus("Choose a JPG or PNG image.", true);
+  if (file.size > MAX_MB*1024*1024) return setStatus("Image is larger than " + MAX_MB + " MB.", true);
+  selected = file;
+  $("preview").src = URL.createObjectURL(file);
+  $("drop").classList.add("has");
+  $("analyzeBtn").disabled = false;
+  setStatus("Image ready. Click Analyze image.");
+}
+
+function reset(){
+  selected = null; $("file").value = "";
+  $("preview").removeAttribute("src");
+  $("drop").classList.remove("has");
+  $("analyzeBtn").disabled = true;
+  clearResult(); setStatus("");
+}
+
+$("file").addEventListener("change", e => pick(e.target.files[0]));
+$("resetBtn").addEventListener("click", reset);
+["dragover","dragenter"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave","drop"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
+$("drop").addEventListener("drop", e => pick(e.dataTransfer.files[0]));
+
+function show(data){
+  const names = {real:"Real Face", spoof:"Spoofed Face", unknown:"Unable to Determine"};
+  const pct = Math.round((data.confidence || 0) * 100);
+  $("label").textContent = names[data.label] || "Unable to Determine";
+  $("label").className = "label " + (names[data.label] ? data.label : "unknown");
+  $("barFill").style.width = pct + "%";
+  $("conf").textContent = "Confidence: " + pct + "%";
+  const d = data.details || {};
+  const rows = [
+    ["Status", "Analysis complete"],
+    ["Faces found", d.faces_found],
+    ["Face size", d.face_size],
+    ["Sharpness", d.sharpness],
+    ["Brightness", d.brightness],
+    ["Processing time", d.time_ms != null ? d.time_ms + " ms" : null]
+  ].filter(r => r[1] != null);
+  $("details").innerHTML = "";
+  rows.forEach(([k,v]) => {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k; dd.textContent = v;
+    $("details").append(dt, dd);
+  });
+  $("note").textContent = data.label === "unknown" && data.reason ? data.reason : "";
+  $("result").classList.add("show");
+}
+
+$("analyzeBtn").addEventListener("click", async () => {
+  if (!selected) return;
+  clearResult();
+  $("analyzeBtn").disabled = true;
+  setStatus("Detecting face and analyzing...");
+  try {
+    const fd = new FormData();
+    fd.append("image", selected);
+    const res = await fetch(API, { method:"POST", body: fd, credentials:"include" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || "Analysis failed.");
+    if (data.status === "no_face") {
+      setStatus("No face found. Upload a clear, front-facing photo.", true);
+    } else {
+      setStatus("Done.");
+      show(data);
+    }
+  } catch (err) {
+    setStatus(err instanceof TypeError
+      ? "Cannot reach the server. Start the backend (python app.py)."
+      : err.message, true);
+  }
+  $("analyzeBtn").disabled = false;
+});
+const fileInput = document.querySelector('input[type="file"]');
+const modal = document.getElementById("cameraModal");
+const video = document.getElementById("camVideo");
+const canvas = document.getElementById("camCanvas");
+let stream;
+
+function stopCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  modal.hidden = true;
+}
+
+document.getElementById("cameraBtn").addEventListener("click", async (e) => {
+  e.stopPropagation();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    video.srcObject = stream;
+    modal.hidden = false;
+  } catch (err) {
+    alert("Camera not available. Click Allow when the browser asks.");
+  }
+});
+
+document.getElementById("camCapture").addEventListener("click", () => {
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  canvas.toBlob(blob => {
+    const file = new File([blob], "camera.jpg", { type: "image/jpeg" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    fileInput.files = dt.files;
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    stopCamera();
+  }, "image/jpeg", 0.92);
+});
+
+document.getElementById("camClose").addEventListener("click", stopCamera);
+</script>
+</body>
+</html>
